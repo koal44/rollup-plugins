@@ -5,7 +5,7 @@ import * as os from 'os';
 import { createFilter } from '@rollup/pluginutils';
 
 import type { Plugin, SourceDescription } from 'rollup';
-import type { Watch } from 'typescript';
+import type tsNs from 'typescript';
 
 import type { RollupTypescriptOptions } from '../types';
 
@@ -22,8 +22,12 @@ import findTypescriptOutput, {
   isTypeScriptMapOutputFile
 } from './outputFile';
 import { preflight } from './preflight';
-import createWatchProgram, { WatchProgramHelper } from './watchProgram';
+import { createWatchHost, WatchProgramHelper } from './watchProgram';
 import TSCache from './tscache';
+
+import { config, patchProgramUpdateTimer, patchTsWatch } from './leakDiagnostics';
+
+export { config, getTsWatcherCount } from './leakDiagnostics';
 
 export default function typescript(options: RollupTypescriptOptions = {}): Plugin {
   const {
@@ -144,7 +148,7 @@ export default function typescript(options: RollupTypescriptOptions = {}): Plugi
   const formatHost = createFormattingHost(ts, parsedOptions.options);
   const resolveModule = createModuleResolver(ts, formatHost, filter);
 
-  let program: Watch<unknown> | null = null;
+  let program: tsNs.WatchOfFilesAndCompilerOptions<unknown> | null = null;
 
   return {
     name: 'typescript',
@@ -168,7 +172,13 @@ export default function typescript(options: RollupTypescriptOptions = {}): Plugi
         program = null;
       }
       if (!program) {
-        program = createWatchProgram(ts, this, {
+        // patch ts.sys.{watchFile,watchDirectory} to track created watchers
+        if (config.enableTsWatchersPatch) {
+          patchTsWatch(ts);
+        }
+
+        // get a handle to the host
+        const host = createWatchHost(ts, this, {
           formatHost,
           resolveModule,
           parsedOptions,
@@ -184,6 +194,13 @@ export default function typescript(options: RollupTypescriptOptions = {}): Plugi
           transformers,
           recreateTransformersOnRebuild
         });
+
+        program = ts.createWatchProgram(host);
+
+        // override typescript's internal 250ms timer delay used by createWatchProgram (timerToUpdateProgram)
+        if (config.enableTsTimerPatch) {
+          patchProgramUpdateTimer(host, program);
+        }
       }
     },
 

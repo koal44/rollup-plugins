@@ -139,7 +139,7 @@ export class WatchProgramHelper {
  * with an API for reading files, checking directories and case sensitivity etc.
  * @see https://github.com/Microsoft/TypeScript/wiki/Using-the-Compiler-API
  */
-function createWatchHost(
+export function createWatchHost(
   ts: typeof typescript,
   context: PluginContext,
   {

@@ -1922,3 +1922,31 @@ test.serial('defaults to legacy behavior: reuses factories across watch rebuilds
     if (fs.existsSync(outputJs)) fs.unlinkSync(outputJs);
   }
 });
+
+const { config, getTsWatcherCount } = require('..');
+
+async function leakTest(t, timerDelay) {
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  config.enableTsTimerPatch = true;
+  config.enableTsWatchersPatch = true;
+  config.programUpdateDelayMs = timerDelay;
+
+  const bundle = await rollup({
+    input: 'fixtures/basic/main.ts',
+    plugins: [typescript({ tsconfig: 'fixtures/basic/tsconfig.json' })],
+    onwarn
+  });
+
+  await getCode(bundle, outputOptions);
+  await delay(timerDelay + 200);
+  t.is(getTsWatcherCount(), 0);
+}
+
+test.serial.only('[test:leak] passes the leak test when patched and delay is zero', async (t) => {
+  await leakTest(t, 0);
+});
+
+test.serial.only('[test:leak] passes the leak test when patched and delay is 100', async (t) => {
+  await leakTest(t, 100);
+});
